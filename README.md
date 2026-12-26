@@ -43,6 +43,26 @@ Leave something out and the agent asks for it. You get a finished **MP4 with the
 
 ## Install
 
+One command, for every project on your computer:
+
+```bash
+npx skills add jxngrx/jx-block-songs-reels -g
+```
+
+It finds the agents you have and asks before installing. Or name them:
+
+```bash
+npx skills add jxngrx/jx-block-songs-reels -g -a claude-code -a antigravity -a codex -a cursor
+```
+
+| To | Run |
+|---|---|
+| Install in the current project only | `npx skills add jxngrx/jx-block-songs-reels` |
+| Update | `npx skills update jx-block-songs-reels -g` |
+| Remove | `npx skills remove jx-block-songs-reels -g` |
+
+### Or install with git
+
 Clone it into the folder your agent reads:
 
 | Agent | Command |
@@ -54,11 +74,15 @@ Clone it into the folder your agent reads:
 
 Any other agent that can run commands: tell it to read `SKILL.md` in this folder.
 
-Then check your computer. It prints the fix for anything missing:
+### Check your computer
+
+It prints the fix for anything missing:
 
 ```bash
-node ~/.claude/skills/jx-block-songs-reels/engine/setup.mjs
+node ~/.agents/skills/jx-block-songs-reels/engine/setup.mjs
 ```
+
+Installed with git? Use the folder you cloned into.
 
 | Needed | For |
 |---|---|
