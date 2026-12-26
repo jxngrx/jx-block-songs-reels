@@ -33,11 +33,21 @@ Three lights work together; set them per scene in `skies`:
 - **Night is never black.** Warm key on faces, blue fill, fog a shade lighter than the sky.
 - Skies are three flat bands: `top`, `mid`, `low`. Change them for every scene; two scenes in a row must not share a palette.
 - Small warm lights (`V.lamp`, `kit.lights`, `kit.lantern`): they cast no shadows and lift faces near them. Two to four per scene.
-- Glow: 0.5-0.8 on words at night, 0-0.3 by day, 1.2-2.5 on lamps and sparks. If letters lose their edges, it is too much.
+- Glow: 0.5-0.8 on words at night, 0-0.3 by day, 1.2-2.5 on lamps and sparks. On props, below 1 is a soft shine without haze. If letters lose their edges, it is too much.
 - **Soft shine** (built in): blocks are satin, with a gentle highlight and a sky-coloured edge, and bright areas roll off instead of burning out. Do not add gloss on top.
 - **Light shafts:** `kit.beams` behind the people, power 0.1-0.2. Shafts, a warm low sun and floating dust together read as expensive; any one of them loud reads as cheap.
 - Go through at least three lights in a video: day, golden hour, lamplit night. Faces at night are lit by something seen in the frame.
 - Fog starts just behind the subject and ends before the set does: `fog: [near, far]`.
+
+### Glow and colour
+Every reel should look lit from inside: vivid, warm, softly glowing. The engine adds a wide haze around bright and strongly coloured things, lifts dull tones and leaves gold and red their shading. It can only spread light that is in the scene, so give it some:
+- **A light you can see in every scene:** bulbs, lantern, window, moon, fire, sun. An evening or indoor set needs at least three: `kit.lights` across the top, two `kit.lantern` (power 10-25) beside the people, one warm `V.lamp` in front of them.
+- **No big dark plain surface behind the words.** Give it a gradient, bright in the middle and deep at the edge (a clock face from `#3f86e6` to `#1b2f86`, never flat `#14284e`). Dark and rich beats dark and grey.
+- **Something shining in the air:** 70-90 gold specks, `V.drift` with `size: 0.06, glow: 2.2, fall: -0.3`.
+- **Complementary colours:** warm light on a blue or purple set, cool set behind gold and red words.
+- Dim rooms still get `sun.power` 0.85, `sky.power` 0.5, `amb` 0.32.
+- Knobs: `bloom` per scene in `skies` (0.36 normal, 0.25 on snow and white sets, 0.5 for a dreamy scene), `V.grade.uniforms.lift` (brightness) and `.vivid` (colour in dull tones).
+- `verify.mjs` prints average brightness. Under 100 looks dull on a phone unless the song wants noir.
 
 Starting palettes (top / mid / low): dusk `#232c7a #b0628a #ef9a6c`, night `#0a1236 #2c3c74 #8c9ac0`, day `#2f78cc #92c4ea #e6f2f8`, dawn `#5b7fd0 #f0a08c #ffd890`, stage `#2a0610 #5c0e1c #a02830`, storm `#1a2230 #3c4a5e #7c8a98`.
 
@@ -92,4 +102,5 @@ The story itself comes from `story.md`. These rules say how a single word is sho
 - [ ] Audit clean, and the stills looked at
 - [ ] Hero words readable at phone size, faces lit and never covered by words
 - [ ] Both faces seen clearly at least twice
-- [ ] `verify.mjs` passes
+- [ ] A visible light source and glow in every scene, no flat dark backdrop
+- [ ] `verify.mjs` passes, with no brightness note unless the song wants it dark

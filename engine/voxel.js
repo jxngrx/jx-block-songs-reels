@@ -41,14 +41,16 @@ const TAU = Math.PI * 2, BOX = new THREE.BoxGeometry(1, 1, 1);
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), EU = new THREE.Euler(), P = new THREE.Vector3(), SC = new THREE.Vector3();
 const compose = (p, r, s) => M.compose(P.set(...p), Q.setFromEuler(EU.set(...r)), Array.isArray(s) ? SC.set(...s) : SC.setScalar(s));
 
+/** Self-lit pieces get no sun, so a plain multiplier under 1 would make them darker than their neighbours. */
+const shine = (glow) => (glow ? Math.max(glow, 0.7 + 0.3 * glow) : 1);
 const RIM = { value: new THREE.Color() };
-/** Satin blocks: a soft highlight from every light, and a faint sky-coloured edge where a face turns away. */
-export const satin = (o = {}) => { const m = new THREE.MeshPhongMaterial({ shininess: 26, specular: '#262626', ...o }); m.onBeforeCompile = (s) => { s.uniforms.rim = RIM; s.fragmentShader = 'uniform vec3 rim;\n' + s.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight += rim * (0.25 + diffuseColor.rgb) * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);\n#include <opaque_fragment>'); }; return m; };
+/** Satin blocks: a soft highlight from every light, tinted by the block so black hair stays black, and a faint sky-coloured edge where a face turns away. */
+export const satin = (o = {}) => { const m = new THREE.MeshPhongMaterial({ shininess: 30, specular: '#4a4a4a', ...o }); m.onBeforeCompile = (s) => { s.uniforms.rim = RIM; s.fragmentShader = 'uniform vec3 rim;\n' + s.fragmentShader.replace('#include <lights_phong_fragment>', '#include <lights_phong_fragment>\nmaterial.specularColor *= diffuseColor.rgb;').replace('#include <opaque_fragment>', 'outgoingLight += rim * (0.25 + diffuseColor.rgb) * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);\n#include <opaque_fragment>'); }; return m; };
 // Last look before the screen, in linear light: highlights roll off instead of clipping, colour can be held back, edges fall away.
-const GRADE = { uniforms: { tDiffuse: { value: null }, sat: { value: 1 }, keep: { value: new THREE.Color('#1f5fe0') }, vig: { value: 0.2 }, pure: { value: 0.12 } }, // pure: how strong a colour must be to survive sat 0; 1.9 keeps a vivid red but not skin, wood or pink
+const GRADE = { uniforms: { tDiffuse: { value: null }, sat: { value: 1 }, keep: { value: new THREE.Color('#1f5fe0') }, vig: { value: 0.2 }, pure: { value: 0.12 }, vivid: { value: 0.35 }, lift: { value: 1.1 } }, // lift: overall brightness; vivid: extra colour for dull tones only, so gold and red keep their shading; pure: how strong a colour must be to survive sat 0; 1.9 keeps a vivid red but not skin, wood or pink
   vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader: `uniform sampler2D tDiffuse;uniform float sat,vig,pure;uniform vec3 keep;varying vec2 u;const vec3 L=vec3(.2126,.7152,.0722);
-  void main(){vec3 c=texture2D(tDiffuse,u).rgb;float l=dot(c,L);vec3 d=c-l,k=keep-dot(keep,L);
+  fragmentShader: `uniform sampler2D tDiffuse;uniform float sat,vig,pure,vivid,lift;uniform vec3 keep;varying vec2 u;const vec3 L=vec3(.2126,.7152,.0722);
+  void main(){vec3 c=texture2D(tDiffuse,u).rgb*lift;float l=dot(c,L);float hi=max(c.r,max(c.g,c.b)),lo=min(c.r,min(c.g,c.b));c=max(mix(vec3(l),c,1.+vivid*lo/(hi+1e-4)),0.);vec3 d=c-l,k=keep-dot(keep,L);
   float same=smoothstep(.7,.93,dot(d,k)/(length(d)*length(k)+1e-5))*smoothstep(pure,pure+.28,length(d)/(l+.05));
   c=mix(vec3(l)*vec3(1.02,1.,.97),c,max(sat,same));
   vec2 q=(u-.5)*vec2(.85,1.);c*=1.-vig*smoothstep(.12,.55,dot(q,q)*1.6);
@@ -114,7 +116,10 @@ export class Studio {
       fragmentShader: 'uniform sampler2D t;uniform float k;varying vec2 u;void main(){gl_FragColor=vec4(min(texture2D(t,u).rgb,vec3(12.))*k,k);}',
     }));
     this.post = new EffectComposer(r, rt());
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(this.W, this.H), 0.32, 0.55, 1.0);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(this.W, this.H), 0.36, 0.7, 0.72);
+    // Glow is picked by the strongest channel as well as by brightness, so a red heart glows red, not only white things; the wide knee makes a haze, not a halo.
+    const pick = this.bloom.materialHighPassFilter; pick.uniforms.smoothWidth.value = 0.7;
+    pick.fragmentShader = pick.fragmentShader.replace(/float v = [^;]+;/, 'float v = max(luminance(texel.xyz), max(texel.r, max(texel.g, texel.b)) * 0.62);');
     this.post.addPass(new TexturePass(this.acc.texture)); this.post.addPass(this.bloom); this.post.addPass((this.grade = new ShaderPass(GRADE))); this.post.addPass(new OutputPass());
 
     const s = (this.scene = new THREE.Scene());
@@ -138,7 +143,7 @@ export class Studio {
   set(from = -1, to = 1e9, parent = this.scene) { const g = new THREE.Group(); parent.add(g); this.on((t) => (g.visible = t >= from && t <= to)); return g; }
 
   // ---------- static world ----------
-  /** The one primitive. items: {p:[x,y,z], s:[w,h,d]|n, c:'#hex', r:[x,y,z], glow:n}. glow > 1 blooms and casts no shadow. */
+  /** The one primitive. items: {p:[x,y,z], s:[w,h,d]|n, c:'#hex', r:[x,y,z], glow:n}. Any glow is self-lit and casts no shadow; > 1 blooms, below 1 is a soft shine that is never duller than the plain colour looks. */
   blocks(items, { parent = this.scene, jitter = 0.08, seed = 3, shadow = true } = {}) {
     const g = new THREE.Group(), r = rng(seed), col = new THREE.Color();
     for (const glow of [false, true]) {
@@ -147,7 +152,7 @@ export class Studio {
       const m = new THREE.InstancedMesh(BOX, glow ? new THREE.MeshBasicMaterial() : satin(), list.length);
       list.forEach((b, i) => {
         m.setMatrixAt(i, compose(b.p, b.r ?? [0, 0, 0], b.s ?? 1));
-        m.setColorAt(i, col.set(b.c).multiplyScalar((b.glow || 1) * (1 + (r() * 2 - 1) * jitter)));
+        m.setColorAt(i, col.set(b.c).multiplyScalar(shine(b.glow) * (1 + (r() * 2 - 1) * jitter)));
       });
       m.castShadow = shadow && !glow; m.receiveShadow = !glow; m.computeBoundingSphere(); g.add(m);
     }
@@ -235,7 +240,7 @@ export class Studio {
     const r = rng(seed), mat = glow ? new THREE.MeshBasicMaterial() : satin(), mesh = new THREE.InstancedMesh(BOX, mat, n), col = new THREE.Color();
     mesh.frustumCulled = false; mesh.castShadow = false; parent.add(mesh);
     const D = this.duration, ps = Array.from({ length: n }, (_, i) => {
-      mesh.setColorAt(i, col.set(r.pick(colors)).multiplyScalar(glow || 1));
+      mesh.setColorAt(i, col.set(r.pick(colors)).multiplyScalar(shine(glow)));
       const cyc = Math.max(fall ? 1 : 0, Math.round((Math.abs(fall) * r.range(0.6, 1.4) * D) / box[1])) * Math.sign(fall);
       return { o: [r(), r(), r()], cyc, w: Math.round(r.range(1, 4) * D / 6) || 1, a: r() * TAU, s: r.range(0.6, 1.4) * size, spin: Math.round(r.range(-3, 3) * D / 4) };
     });
@@ -257,7 +262,7 @@ export class Studio {
   burst({ t, pos, n = 90, colors = ['#ffd9a0'], size = 0.09, speed = 4, life = 1.1, gravity = 5, glow = 0, up = 0.4, parent = this.scene, seed = 11 }) {
     const r = rng(seed), mesh = new THREE.InstancedMesh(BOX, glow ? new THREE.MeshBasicMaterial() : satin(), n), col = new THREE.Color();
     mesh.frustumCulled = false; parent.add(mesh);
-    const ps = Array.from({ length: n }, (_, i) => { mesh.setColorAt(i, col.set(r.pick(colors)).multiplyScalar(glow || 1)); const a = r() * TAU, z = r() * 2 - 1, q = Math.sqrt(1 - z * z), v = speed * r.range(0.35, 1); return { v: [Math.cos(a) * q * v, (z + up) * v, Math.sin(a) * q * v], l: life * r.range(0.6, 1), s: size * r.range(0.5, 1.5) }; });
+    const ps = Array.from({ length: n }, (_, i) => { mesh.setColorAt(i, col.set(r.pick(colors)).multiplyScalar(shine(glow))); const a = r() * TAU, z = r() * 2 - 1, q = Math.sqrt(1 - z * z), v = speed * r.range(0.35, 1); return { v: [Math.cos(a) * q * v, (z + up) * v, Math.sin(a) * q * v], l: life * r.range(0.6, 1), s: size * r.range(0.5, 1.5) }; });
     this.on((T) => {
       const e = T - t; mesh.visible = e >= 0 && e < life; if (!mesh.visible) return;
       const k = (1 - Math.exp(-2.2 * e)) / 2.2;
@@ -294,7 +299,7 @@ export class Studio {
   /** Sky and light keys: {t, top, mid, low, sun:{dir,color,power}, sky:{color,power}, amb, fog:[near,far], fogColor, bloom, sat, keep}. sat below 1 drains every colour except those close to `keep`. Blends between keys. */
   env(keys) {
     const c3 = (h) => new THREE.Color(h).toArray();
-    this.envs = keys.map((k) => ({ t: k.t, v: [...c3(k.top), ...c3(k.mid), ...c3(k.low), ...c3(k.sun.color), ...c3(k.sky.color), ...c3(k.fogColor ?? k.low), k.sun.power, k.sky.power, k.amb ?? 0.35, ...(k.fog ?? [60, 400]), ...new THREE.Vector3(...k.sun.dir).normalize().toArray(), k.bloom ?? 0.32, k.sat ?? 1, ...c3(k.keep ?? '#1f5fe0')], ease: k.ease }));
+    this.envs = keys.map((k) => ({ t: k.t, v: [...c3(k.top), ...c3(k.mid), ...c3(k.low), ...c3(k.sun.color), ...c3(k.sky.color), ...c3(k.fogColor ?? k.low), k.sun.power, k.sky.power, k.amb ?? 0.35, ...(k.fog ?? [60, 400]), ...new THREE.Vector3(...k.sun.dir).normalize().toArray(), k.bloom ?? 0.36, k.sat ?? 1, ...c3(k.keep ?? '#1f5fe0')], ease: k.ease }));
   }
 
   finish() {

@@ -119,7 +119,7 @@ Stills first: 0.3 s after every word lands and the middle of every hold.
 node "<skill>/engine/render.mjs" scene.js --stills 0,1.5,3,4.5 --scale 0.5 --quality 0.5 --out sheet.jpg
 ```
 
-**Look at the sheet.** Every run also prints an audit of words that are cropped, hidden or too small, and jumps that show. Pass = clean audit **and** a sheet you have looked at: the audit cannot see weak contrast or awkward poses. Then a draft for motion (add `--scale 0.5 --quality 0.6`), then the final:
+**Look at the sheet.** Every run also prints an audit of words that are cropped, hidden or too small, and jumps that show. Pass = clean audit **and** a sheet you have looked at: the audit cannot see weak contrast, dull light or awkward poses. If a still looks flat or dark, fix it with "Glow and colour" in `references/rules.md`. Then a draft for motion (add `--scale 0.5 --quality 0.6`), then the final:
 
 ```bash
 node "<skill>/engine/render.mjs" scene.js --audio "song.mp3" --audio-start 58.64 --out final.mp4
