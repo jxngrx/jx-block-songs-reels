@@ -19,7 +19,8 @@ Check what the user already gave, then ask for everything missing **in one messa
 2. **Lyric lines** to show, one per row
 3. **Audio file** (mp3, m4a, wav, webm) as a path on this computer
 4. **Where those lines start** in the song, roughly ("around 0:59")
-5. *Optional:* story idea, character look, colours. If they skip it, you decide.
+5. **How should it feel?** Offer: love, longing, sad, devotion, happy, playful, nostalgia, power, or "you choose". Suggest the one the lines point to.
+6. *Optional:* story idea, character look, colours. If they skip it, you decide.
 
 Do not start without 1 and 2. No audio: offer a silent video with guessed timing, and say so again at the end. No start time: transcribe or ask; never guess silently.
 
@@ -50,31 +51,31 @@ Listens to the song locally, twice, and matches it to the lines. It prints the `
 
 No speech model but an LRC file: `node "<skill>/engine/timing.mjs" lyrics.lrc --start 57.5 > words.json`, and pass the same number as `--audio-start`. Neither: write `words.json` by hand at about 0.55 s per word, 0.5 s between lines, and tell the user the timing is a guess. Format: `[{"t":1.5,"end":3.2,"words":[{"w":"...","t":1.5}]}]`.
 
-## 4. Plan the story
+## 4. Make the story
 
-Read `references/rules.md` now. It holds the rules for modelling, light, shadows, words, camera and story, with numbers.
+Read `references/story.md` and do its five steps in writing: **meaning, feeling, premise, storyboard, test**. Then read `references/rules.md` for modelling, light, words and camera, with numbers.
 
-1. **One sentence:** who wants what, what is in the way, how it ends.
-2. **One object** that is there at the start, causes the changes, and is there at the end.
-3. **One row per word that means something:** word / what is seen / how it moves / which scene. **Every noun, verb and feeling gets its own picture, which appears on the sung word.** Test: with the sound off, could someone guess the lyric? A pretty place with the pair posing in it fails.
-4. **One row per scene:** words / hero word / main picture / place / what the pair does / light. **Never more than 5 words in a scene**, then a new place. `plan()` does the splitting.
-5. **Loop:** the last scene is back in the first place.
+1. **Meaning:** what each line wants, and "this is really about ___".
+2. **Feeling:** the user's choice from step 1. It sets light, pace and how the story ends.
+3. **Premise:** three ideas, drop the first, score the rest. One place where these lines are things people *do*, a secret the viewer sees first, a thread that joins the scenes, extras who come back at the end.
+4. **Storyboard:** one row per scene, **never more than 5 words in a scene**. Every noun, verb and feeling still gets its own picture on the sung word, but now as an action inside the premise. Sizes climb from a hand to a planet and drop back to a face.
+5. **Test:** the actions alone must tell a story.
 
-Get a first version of the table, then improve it by meaning:
+For the words themselves, get a first list of pictures:
 
 ```bash
-node "<skill>/engine/story.mjs" words.json --out story.json
+node "<skill>/engine/story.mjs" words.json --feel longing --out story.json
 ```
 
-It prints the picture for each scene from a built-in list (`engine/lexicon.mjs`: 51 pictures and 9 colours, Hindi, Hinglish and English words). It knows words, not sentences: correct what it misreads in `story.json`, and build what is missing. Format: `{"motif":"cage","scenes":[{"place":"sky","him":"offer","her":"shy","hero":1,"things":[{"word":1,"thing":"cage"},{"word":3,"name":"kite","blocks":[{"p":[0,2,0],"s":[1,1,0.2],"c":"#d3202c"}]}]}]}`, one entry per scene in order.
+It knows words, not sentences (`engine/lexicon.mjs`: 51 pictures, 9 colours, 8 feelings). Use it for ideas, or as the plan itself in the fast way below. Format: `{"feel":"longing","motif":"cage","scenes":[{"place":"sky","him":"offer","her":"shy","hero":1,"things":[{"word":1,"thing":"cage"},{"word":3,"name":"kite","blocks":[{"p":[0,2,0],"s":[1,1,0.2],"c":"#d3202c"}]}]}]}`, one entry per scene in order.
 
-Invent a new story, object, couple and places for each song. Tell the user the plan in 5-8 lines. If they asked for the finished video, carry on without waiting.
+Tell the user the premise, the secret, the turn and the ending in 5-8 lines. If they asked for the finished video, carry on without waiting.
 
 ## 5. Write the scene
 
-**Fast way:** copy `engine/auto.js` to `<song-slug>/scene.js` beside `words.json` and `story.json`. It stages every picture on its word, puts the pair inside cages and in front of crowds, and passes the audit. Edit scenes by hand where the song deserves more.
+**The real way, by hand:** one world built around the premise. Start from `examples/journey.js`: a thread leaves a room, lights a town, draws in the sky, goes round the planet and comes back. `examples/worlds.js` shows many places with `stage`, `examples/demo.js` one place and nearly every kit piece.
 
-**By hand:** start from `examples/worlds.js` (many places, the normal case). `examples/demo.js` shows one continuous place and nearly every kit piece.
+**Fast way**, when the user wants it quick or cheap: copy `engine/auto.js` to `<song-slug>/scene.js` beside `words.json` and `story.json`. It stages every picture on its word, puts the pair inside cages and in front of crowds, and passes the audit. Edit scenes by hand where the song deserves more.
 
 ```js
 import { PAL } from 'voxel';
@@ -103,6 +104,10 @@ export default { duration: P.at(-1).leave + 2.5, fps: 30, build(V) {
 | `kit.*` | floor, wall, gate, tree, house, hills, water, disc, stars, lights, flowers, clouds, heart, lantern |
 | `V.paint(group, {t,dur,from,until,colors})` | A colour that spreads over blocks from a point |
 | `kit.bloom`, `kit.cycle`, `kit.planes`, `kit.beams` | Flowers bursting open, bicycle for two, paper planes, soft light shafts |
+| `kit.ink` | The thread: a line that draws itself along a path; `at(t)` is its tip, `stars` turns corners into a constellation |
+| `kit.room` | A room open to the camera whose walls and roof fall away at `open` |
+| `kit.town`, `kit.globe` | A town whose windows light up outward from a point; a turning planet with people standing on it |
+| `kit.folk` | A crowd of small people who hop and cheer from `t` |
 
 Options are in the comment above each function in `engine/`. A person is 3.3 high and faces +z at `yaw: 0`. Take action times from the words (`P[k].words[n].t`), never typed-in seconds, so a retime cannot break the scene.
 

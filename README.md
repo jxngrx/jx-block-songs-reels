@@ -101,6 +101,7 @@ node engine/render.mjs examples/worlds.js --out kite.mp4
 
 ```text
 SKILL.md              the steps the agent follows
+references/story.md   from song to story: meaning, feeling, premise, storyboard
 references/rules.md   modelling, light, shadow, word, camera and story rules, with numbers
 engine/setup.mjs      checks your computer
 engine/align.mjs      finds when each word is sung

@@ -160,3 +160,62 @@ export function planes(V, { n = 60, t0 = 0, every = 0.03, life = 2.5, size = 0.6
   V.on((t) => { for (let i = 0; i < n; i++) { const k = (t - t0 - i * every) / life, on = k > 0 && k < 1; o.scale.setScalar(on ? size * Math.min(1, k * 8, (1 - k) * 8) : 0); if (on) { o.position.set(...path(i, k)); a.set(...path(i, k + 0.01)); o.lookAt(a); o.rotateZ(Math.sin(t * 3 + i) * 0.35); } o.updateMatrix(); m.setMatrixAt(i, o.matrix); } m.instanceMatrix.needsUpdate = true; });
   return m;
 }
+/**
+ * The thread that joins scenes: a line of small cubes that draws itself along `path` from t, over dur seconds. Returns {mesh, at(t)}: at = the tip, for a pen, a bird or a camera to follow.
+ * curve: false keeps straight pieces. stars: true puts a glowing star on every corner as it is reached (constellations).
+ */
+export function ink(V, { path, t = 0, dur = 1.5, color = '#ff3b4e', w = 0.12, glow = 0.7, curve = true, stars = false, parent = V.scene } = {}) {
+  const pts = path.map((p) => new V3(...p)), line = curve && !stars ? new THREE.CatmullRomCurve3(pts) : pts.slice(1).reduce((c, p, i) => { c.add(new THREE.LineCurve3(pts[i], p)); return c; }, new THREE.CurvePath());
+  const len = line.getLength(), n = Math.max(2, Math.ceil(len / (w * 1.5))), P = Array.from({ length: n + 1 }, (_, i) => line.getPointAt(i / n)), k = (T) => ease.io(clamp((T - t) / dur));
+  const m = new THREE.InstancedMesh(BOX, satin({ color, emissive: color, emissiveIntensity: glow }), n); m.frustumCulled = false; parent.add(m);
+  for (let i = 0; i < n; i++) { const d = P[i + 1].clone().sub(P[i]), l = d.length(); m.setMatrixAt(i, M.compose(P[i].clone().add(P[i + 1]).multiplyScalar(0.5), Q.setFromUnitVectors(UP, d.normalize()), new V3(w, l * 1.04, w))); }
+  if (stars) { let run = 0; pts.forEach((p, i) => { if (i) run += p.distanceTo(pts[i - 1]); const at = run / len, g = new THREE.Group(); g.position.copy(p); parent.add(g); V.blocks([{ p: [0, 0, 0], s: [w * 4, w * 1.2, w * 1.2], c: '#ffffff', glow: 1.6 }, { p: [0, 0, 0], s: [w * 1.2, w * 4, w * 1.2], c: '#ffffff', glow: 1.6 }], { parent: g }); V.on((T) => { g.visible = T >= t && k(T) >= at - 1e-3; g.rotation.z = T + i; }); }); }
+  V.on((T) => { m.visible = T >= t; m.count = Math.max(1, Math.floor(k(T) * n)); });
+  return { mesh: m, at: (T) => line.getPointAt(k(T)).toArray() };
+}
+/** Room open toward the camera (+z). At `open` its walls fall outward and the roof lifts off. window: [x, y, w, h] cuts a hole in the back wall. left / right: false leaves that wall out (two rooms side by side share one). */
+export function room(V, { at = [0, 0, 0], w = 9, d = 8, h = 6.5, open = 1e9, wall: colors = ['#8a3f4c', '#7a3444', '#9a4c56'], floor: planks = ['#9a5c34', '#8a5030', '#a8683c'], trim = '#e0a860', window: hole, left = true, right = true, roof = true, parent = V.scene } = {}) {
+  const g = new THREE.Group(); g.position.set(...at); parent.add(g); floor(V, { w, d, tile: 1.1, colors: planks, parent: g });
+  const side = (x, z, yaw, width, o) => { const s = new THREE.Group(); s.position.set(x, 0, z); s.rotation.order = 'YXZ'; s.rotation.y = yaw; g.add(s); wall(V, { w: width, h, depth: 0.4, colors, bump: 0.06, parent: s, ...o }); V.blocks([{ p: [0, 0.25, 0.26], s: [width, 0.5, 0.16], c: trim }, { p: [0, h - 0.15, 0.26], s: [width, 0.3, 0.2], c: trim }, ...(o?.hole ? [[hole[0], hole[1] - hole[3] / 2, hole[2] + 0.5, 0.24], [hole[0], hole[1] + hole[3] / 2, hole[2] + 0.5, 0.24], [hole[0] - hole[2] / 2, hole[1], 0.24, hole[3]], [hole[0] + hole[2] / 2, hole[1], 0.24, hole[3]]].map(([a, b, c, e]) => ({ p: [a, b, 0.2], s: [c, e, 0.5], c: trim })) : [])], { parent: s }); return s; };
+  const sides = [side(0, -d / 2, 0, w, hole && { hole: (x, y) => Math.abs(x - hole[0]) < hole[2] / 2 && Math.abs(y - hole[1]) < hole[3] / 2 }), left && side(-w / 2, 0, Math.PI / 2, d), right && side(w / 2, 0, -Math.PI / 2, d)].filter(Boolean);
+  const lid = roof && V.blocks(Array.from({ length: 6 }, (_, i) => ({ p: [0, h + 0.15, -d / 2 + (i + 0.5) * (d / 6)], s: [w + 0.4, 0.3, d / 6 - 0.04], c: planks[i % planks.length] })), { parent: g });
+  V.on((T) => { sides.forEach((s, i) => { const k = clamp((T - open - i * 0.08) / 0.7); s.rotation.x = -(k * k) * (Math.PI / 2) + (k >= 1 ? Math.exp(-(T - open - i * 0.08 - 0.7) * 8) * Math.abs(Math.sin((T - open) * 16)) * 0.08 : 0); }); if (lid) { const k = Math.max(0, T - open); lid.position.y = k * k * 22; lid.rotation.z = k * 0.5; lid.visible = k < 1.6; } });
+  return g;
+}
+/** Little houses around `at`, seen from above. Their windows light up from `from` outward, starting at t. keep(x, z) leaves gaps for a river or a square. */
+export function town(V, { at = [0, 0, 0], r: R = 40, n = 260, t = 0, dur = 1.6, from = [0, 0], colors = ['#5a4a6e', '#4a5a7e', '#6a4a5e', '#3f5a6a'], glow = 1.5, keep = () => true, parent = V.scene, seed = 41 } = {}) {
+  const r = rng(seed), g = new THREE.Group(); g.position.set(...at); parent.add(g); const it = [], win = [];
+  for (let i = 0; i < n; i++) {
+    const a = r() * TAU, q = Math.sqrt(r()) * R, x = Math.round((Math.cos(a) * q) / 2.6) * 2.6, z = Math.round((Math.sin(a) * q) / 2.6) * 2.6, w = r.range(1.3, 1.9), h = r.range(1.2, 3.4); if (!keep(x, z)) continue;
+    it.push({ p: [x, h / 2, z], s: [w, h, w], c: r.pick(colors) }, { p: [x, h + 0.14, z], s: [w + 0.3, 0.28, w + 0.3], c: '#8a4a3a' }, { p: [x, h + 0.4, z], s: [w * 0.6, 0.28, w * 0.6], c: '#7a3f34' });
+    for (let y = 0.7; y < h - 0.2; y += 0.9) for (const s of [-1, 1]) if (r() < 0.8) win.push({ x: x + s * w * 0.24, y, z: z + w / 2 + 0.03, d: Math.hypot(x - from[0], z - from[1]) });
+  }
+  V.blocks(it, { parent: g }); win.sort((p, q) => p.d - q.d); const m = new THREE.InstancedMesh(BOX, satin({ color: '#ffcf80', emissive: '#ffb85c', emissiveIntensity: glow }), win.length); m.frustumCulled = false; g.add(m);
+  win.forEach((q, i) => m.setMatrixAt(i, M.compose(new V3(q.x, q.y, q.z), Q.identity(), new V3(0.34, 0.46, 0.08)))); const far = win.at(-1)?.d ?? 1;
+  V.on((T) => { const k = clamp((T - t) / dur) * far; let c = 0; while (c < win.length && win[c].d <= k) c++; m.visible = T >= t && c > 0; m.count = Math.max(1, c); });
+  return g;
+}
+const LOOKS = ['#d3202c', '#2456b8', '#e8980c', '#0f9a8a', '#8a4fd0', '#ec5a94', '#3f9a45', '#f4ead8'], SKINS = ['#a8673f', '#8a5230', '#c08050', '#6f4128'];
+const mini = (r) => { const c = r.pick(LOOKS), k = r.pick(SKINS); return [[-0.13, 0.2, 0, 0.18, 0.4, 0.2, '#3a2a30'], [0.13, 0.2, 0, 0.18, 0.4, 0.2, '#3a2a30'], [0, 0.68, 0, 0.52, 0.6, 0.34, c], [0, 1.22, 0, 0.5, 0.48, 0.46, k], [0, 1.5, -0.03, 0.56, 0.2, 0.54, r() < 0.3 ? r.pick(LOOKS) : '#1e1614'], [-0.1, 1.24, 0.24, 0.07, 0.1, 0.03, '#15101c'], [0.1, 1.24, 0.24, 0.07, 0.1, 0.03, '#15101c'], [-0.34, 0.75, 0, 0.15, 0.5, 0.18, c], [0.34, 0.75, 0, 0.15, 0.5, 0.18, c]]; };
+/** Crowd of small people (1.6 high x size) facing +z. They stand still until t, then hop with their arms up. spots: [[x, z], ...] or n people spread over a w x d patch. */
+export function folk(V, { at = [0, 0, 0], n = 40, w = 12, d = 5, spots, size = 1, yaw = 0, t = 0, parent = V.scene, seed = 42 } = {}) {
+  const r = rng(seed), P = (spots ?? Array.from({ length: n }, () => [(r() - 0.5) * w, (r() - 0.5) * d])).map(([x, z]) => ({ x, z, y: yaw + r.range(-0.3, 0.3), f: r.range(6, 9), a: r() * TAU, s: size * r.range(0.85, 1.12), b: mini(r) }));
+  const m = new THREE.InstancedMesh(BOX, satin(), P.length * 9), col = new THREE.Color(), B = new THREE.Matrix4(), L = new THREE.Matrix4(), e = new THREE.Euler(); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.position.set(...at); parent.add(m);
+  P.forEach((p, i) => p.b.forEach((b, j) => m.setColorAt(i * 9 + j, col.set(b[6]))));
+  V.on((T) => {
+    for (let o = m; o; o = o.parent) if (!o.visible) return;
+    P.forEach((p, i) => { const k = ease.io(clamp((T - t - (p.a / TAU) * 0.4) / 0.25)), hop = k * Math.abs(Math.sin(T * p.f + p.a)) * 0.45; B.compose(new V3(p.x, hop * p.s, p.z), Q.setFromEuler(e.set(0, p.y, 0)), new V3(p.s, p.s, p.s));
+      p.b.forEach((b, j) => { const arm = j > 6, up = arm ? k * (2.5 + Math.sin(T * p.f + j) * 0.3) * (j === 7 ? -1 : 1) : 0; L.compose(arm ? new V3(b[0] + Math.sin(up) * 0.22, 0.98 - Math.cos(up) * 0.24, 0) : new V3(b[0], b[1], b[2]), Q.setFromEuler(e.set(0, 0, up)), new V3(b[3], b[4], b[5])); m.setMatrixAt(i * 9 + j, M.multiplyMatrices(B, L)); }); });
+    m.instanceMatrix.needsUpdate = true;
+  });
+  return m;
+}
+/** Block planet with sea, land and `people` standing all over it. Turns `turns` times over the whole video. Put things on its top at [0, r, 0] of the returned group's parent, or inside the group to turn with it. */
+export function globe(V, { at = [0, 0, 0], r: R = 6, people = 90, size = 0.55, turns = 2, sea = ['#1f5f9a', '#1a5288', '#2a70ac'], land = ['#4f9a4a', '#5fae56', '#428a40'], parent = V.scene, seed = 43 } = {}) {
+  const r = rng(seed), g = new THREE.Group(); g.position.set(...at); parent.add(g); const n = Math.round(12.6 * R * R * 2.2), it = [], q = new THREE.Quaternion(), spots = [];
+  const high = (v) => Math.sin(v.x * 2.6 + 1) * Math.cos(v.y * 2.9) + Math.sin(v.z * 3.1 + v.x * 1.7) * 0.8 > 0.35, rot = (v, a = 0) => { const E = new THREE.Euler().setFromQuaternion(q.setFromUnitVectors(UP, v).multiply(new THREE.Quaternion().setFromAxisAngle(UP, a))); return [E.x, E.y, E.z]; };
+  for (let i = 0; i < n; i++) { const y = 1 - (2 * (i + 0.5)) / n, s = Math.sqrt(1 - y * y), a = i * 2.39996, v = new V3(Math.cos(a) * s, y, Math.sin(a) * s), up = high(v); it.push({ p: v.clone().multiplyScalar(R - 0.2 + (up ? 0.22 : 0)).toArray(), s: [0.86, 0.6, 0.86], r: rot(v), c: r.pick(up ? land : sea) }); }
+  it.push({ p: [0, 0, 0], s: R * 1.1, c: sea[1] });
+  for (let i = 0; i < people; i++) { const y = r.range(-0.95, 0.95), s = Math.sqrt(1 - y * y), a = r() * TAU, v = new V3(Math.cos(a) * s, y, Math.sin(a) * s), yaw = r() * TAU, base = new THREE.Quaternion(), E = rot(v, yaw); base.setFromEuler(new THREE.Euler(...E)); const foot = R + (high(v) ? 0.3 : 0.08); for (const b of mini(r)) it.push({ p: new V3(b[0] * size, b[1] * size, b[2] * size).applyQuaternion(base).add(v.clone().multiplyScalar(foot)).toArray(), s: [b[3] * size, b[4] * size, b[5] * size], r: E, c: b[6] }); }
+  V.blocks(it, { parent: g, jitter: 0.06 }); V.on((T) => { g.rotation.y = (T / V.duration) * TAU * turns; }); return g;
+}

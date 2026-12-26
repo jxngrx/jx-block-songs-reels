@@ -3,6 +3,13 @@
 export const PLACES = ['dusk', 'meadow', 'night', 'stage', 'snow', 'rose', 'sea', 'street', 'road', 'rain', 'sky', 'void', 'room'];
 export const POSES = ['idle', 'walk', 'run', 'hold', 'reach', 'offer', 'lift', 'open', 'hug', 'shy', 'wave', 'sit', 'warm', 'shiver', 'dance'];
 export const MOODS = ['smile', 'laugh', 'happy', 'calm', 'sad'];
+/** What a feeling changes when the words themselves do not decide: where scenes happen and how the pair looks. */
+export const FEELINGS = {
+  love: { places: ['rose', 'dusk', 'room', 'meadow'], mood: 'smile', her: 'happy' }, longing: { places: ['night', 'rain', 'sea', 'dusk'], mood: 'sad', her: 'sad' },
+  sad: { places: ['rain', 'snow', 'night', 'void'], mood: 'sad', her: 'sad' }, devotion: { places: ['night', 'dusk', 'sky', 'sea'], mood: 'calm', her: 'happy' },
+  happy: { places: ['meadow', 'sky', 'road', 'stage'], mood: 'laugh', her: 'laugh' }, playful: { places: ['street', 'stage', 'meadow', 'road'], mood: 'laugh', her: 'laugh' },
+  nostalgia: { places: ['room', 'road', 'dusk', 'snow'], mood: 'calm', her: 'smile' }, power: { places: ['stage', 'rain', 'night', 'street'], mood: 'calm', her: 'calm' },
+};
 // rank: which word owns the scene when several match. place: where it is best seen. him / her / mood: how the pair reacts.
 export const THINGS = {
   bird: { rank: 9, place: 'meadow', him: 'reach', her: 'open', words: 'पंछी* पंची* पंखी* परिंद* चिड़िया* बुलबुल* कोयल* पंख* उड़* panchhi* panchi* parind* bird* fly wings*' },
@@ -74,7 +81,7 @@ export const colorFor = (word) => { const p = plain(word); return HUE.find(([s, 
 
 /** A full story from the word list alone; `given` (from an AI or a person) wins wherever it says something. */
 export function story(P, given = {}) {
-  let place = 'dusk'; const seen = {}, all = P.flatMap((s) => s.words.map((w) => thingFor(w.w))).filter((x) => x && THINGS[x].rank > 4 && x !== 'paint');
+  const feel = Object.hasOwn(FEELINGS, given.feel ?? '') ? FEELINGS[given.feel] : undefined, tour = feel?.places ?? PLACES, step = feel ? 1 : 3; let place = feel?.places[0] ?? 'dusk'; const seen = {}, all = P.flatMap((s) => s.words.map((w) => thingFor(w.w))).filter((x) => x && THINGS[x].rank > 4 && x !== 'paint');
   // the picture sung most often is the story's object: it fills scenes whose words have no picture of their own
   const motif = Object.hasOwn(THINGS, given.motif ?? '') ? given.motif : [...new Set(all)].sort((a, b) => all.filter((x) => x === b).length - all.filter((x) => x === a).length || THINGS[b].rank - THINGS[a].rank)[0] ?? 'heart';
   let tint; // once a colour has been sung it stays with the story
@@ -87,9 +94,9 @@ export function story(P, given = {}) {
     if (!things.some((x) => x.blocks || THINGS[x.thing].rank > 2)) things.push({ word: 0, thing: motif, quiet: true });
     const rank = (x) => (x.thing && THINGS[x.thing].rank < 3 ? 0 : x.word === g.hero ? 50 : x.blocks ? 20 : THINGS[x.thing].rank), main = [...things].sort((a, b) => rank(b) - rank(a))[0], d = THINGS[main?.thing] ?? {};
     for (const x of things) if (x.thing) x.nth = (seen[x.thing] = (seen[x.thing] ?? 0) + 1) - 1;
-    if (g.place) place = g.place; else if (d.place && !main.quiet) place = d.place; else if (k && P[k - 1].line !== s.line) place = PLACES[(PLACES.indexOf(place) + 3) % PLACES.length];
+    if (g.place) place = g.place; else if (d.place && !main.quiet) place = d.place; else if (k && P[k - 1].line !== s.line) place = tour[(tour.indexOf(place) + step) % tour.length];
     const pick = (list, v, or) => (list.includes(v) ? v : or), poseOf = (v) => pick(POSES, v, 'idle');
-    return { place, main, tint, tintWord: hue ? Math.max(0, at) : undefined, things: things.slice(0, 4), him: poseOf(g.him ?? d.him), her: poseOf(g.her ?? d.her), mood: g.mood ?? d.mood ?? 'smile', herMood: g.herMood ?? (d.her === 'happy' ? 'happy' : d.mood ?? 'happy'), hero: g.hero ?? (main.quiet ? undefined : main.word) };
+    return { place, main, tint, tintWord: hue ? Math.max(0, at) : undefined, things: things.slice(0, 4), him: poseOf(g.him ?? d.him), her: poseOf(g.her ?? d.her), mood: g.mood ?? d.mood ?? feel?.mood ?? 'smile', herMood: g.herMood ?? (d.her === 'happy' ? 'happy' : d.mood ?? feel?.her ?? 'happy'), hero: g.hero ?? (main.quiet ? undefined : main.word) };
   });
   if (scenes.length > 1) scenes.at(-1).place = scenes[0].place; // the video ends where it began
   return scenes;

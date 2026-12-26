@@ -59,7 +59,9 @@ Starting palettes (top / mid / low): dusk `#232c7a #b0628a #ef9a6c`, night `#0a1
 - Real motion blur (built in): each frame averages 16-48 moments in time.
 - Always something small moving: snow, petals, sparks, 100-300 pieces.
 
-## 6. Story
+## 6. Pictures for words
+The story itself comes from `story.md`. These rules say how a single word is shown inside it.
+
 **Words become pictures.** This is what makes people understand the song at once:
 - **Noun = the object, big** (at least a third of the frame width) and it arrives on the sung word: "cage" is a cage around the pair, "house" is a house beside them.
 - **Verb = something happens.** "Free": the cage bursts and birds fly out. "Forget": a photo of the two crumbles. "Leave": a suitcase. "Speak": speech bubbles.
@@ -84,6 +86,8 @@ Starting palettes (top / mid / low): dusk `#232c7a #b0628a #ef9a6c`, night `#0a1
 ## 7. Before you hand over
 - [ ] Spelling matches the user's lines, every line is there
 - [ ] No scene over 5 words
+- [ ] Premise, secret, thread and turn are all visible, and the extras come back
+- [ ] Sizes climb and drop; no two neighbours alike
 - [ ] Sound off, words covered: can you tell what each scene is about?
 - [ ] Audit clean, and the stills looked at
 - [ ] Hero words readable at phone size, faces lit and never covered by words
