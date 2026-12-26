@@ -4,7 +4,7 @@ The numbers come from measuring real block-style lyric reels frame by frame, and
 
 ## 1. Procedural modelling
 - **Everything is a box.** No downloaded models, no textures, no image generation. Props are 10-30 lines of `V.blocks`; copy the pattern of `kit.gate`.
-- **Build the literal thing the lyric names.** "Clock" is a giant clock; "wave" is a wave of cubes. A noun gets a place, a verb gets an action, an abstract word gets the nearest physical joke.
+- **Build the literal thing the lyric names**, for every word that means something, not one per line. See section 6.
 - **Patchwork shading** (built in): each face is split into patches a few percent lighter or darker. It stops the plastic look, so keep `jitter` on.
 - Round things are cube shells, 9-26 cells across. Fewer reads as a mistake, more stops looking like blocks.
 - Repeatable randomness only: `rng(seed)`. Same input, same frames.
@@ -34,6 +34,9 @@ Three lights work together; set them per scene in `skies`:
 - Skies are three flat bands: `top`, `mid`, `low`. Change them for every scene; two scenes in a row must not share a palette.
 - Small warm lights (`V.lamp`, `kit.lights`, `kit.lantern`): they cast no shadows and lift faces near them. Two to four per scene.
 - Glow: 0.5-0.8 on words at night, 0-0.3 by day, 1.2-2.5 on lamps and sparks. If letters lose their edges, it is too much.
+- **Soft shine** (built in): blocks are satin, with a gentle highlight and a sky-coloured edge, and bright areas roll off instead of burning out. Do not add gloss on top.
+- **Light shafts:** `kit.beams` behind the people, power 0.1-0.2. Shafts, a warm low sun and floating dust together read as expensive; any one of them loud reads as cheap.
+- Go through at least three lights in a video: day, golden hour, lamplit night. Faces at night are lit by something seen in the frame.
 - Fog starts just behind the subject and ends before the set does: `fog: [near, far]`.
 
 Starting palettes (top / mid / low): dusk `#232c7a #b0628a #ef9a6c`, night `#0a1236 #2c3c74 #8c9ac0`, day `#2f78cc #92c4ea #e6f2f8`, dawn `#5b7fd0 #f0a08c #ffd890`, stage `#2a0610 #5c0e1c #a02830`, storm `#1a2230 #3c4a5e #7c8a98`.
@@ -49,6 +52,7 @@ Starting palettes (top / mid / low): dusk `#232c7a #b0628a #ef9a6c`, night `#0a1
 
 ## 5. Camera and motion
 - Reads as **one shot**. Places are joined by whips (0.2-0.4 s) in a new direction each time (`stage` does this).
+- Riding or walking: `track: [x, y, z]` on a shot carries the camera along at that speed.
 - A move every 1.0-1.4 s. Between moves always `push` or `drift`: nothing ever freezes.
 - Swing between sizes: wide, face, top-down. Two similar sizes in a row looks static.
 - Lens 45-60 degrees. Low angle for words on buildings; roll 0.03-0.07 on emotional lines.
@@ -56,6 +60,20 @@ Starting palettes (top / mid / low): dusk `#232c7a #b0628a #ef9a6c`, night `#0a1
 - Always something small moving: snow, petals, sparks, 100-300 pieces.
 
 ## 6. Story
+**Words become pictures.** This is what makes people understand the song at once:
+- **Noun = the object, big** (at least a third of the frame width) and it arrives on the sung word: "cage" is a cage around the pair, "house" is a house beside them.
+- **Verb = something happens.** "Free": the cage bursts and birds fly out. "Forget": a photo of the two crumbles. "Leave": a suitcase. "Speak": speech bubbles.
+- **Feeling = the nearest physical thing.** Love is a heart, a wish is a lamp lighting up.
+- **Little words are gestures.** No = a red cross or a shaken head; now = a lamp; you / me = light under that person. Joining words get nothing.
+- **Let the object be the place** when it can: the pair stands inside the cage, on the clock hand, in the crowd.
+- **One main picture per scene.** The others step aside, smaller, once they have been seen.
+- **A repeated word comes back changed:** cage whole, then in bloom, then broken, then open.
+- **A sung colour floods the picture.** Start with that colour missing (`sat: 0, keep: '#hex'` in `V.env` leaves only it; for a red, add `V.grade.uniforms.pure.value = 1.9` so skin and wood go grey too), let it arrive on the word (`V.paint` spreads it block by block), then keep it: walls, flowers, clothes, ink. One main colour per song, one warm accent against it.
+- **Adjective + noun is one picture:** "blue flowers" is thousands of flowers, all blue (`kit.bloom`), growing out of the one flower seen a line earlier.
+- **Let one picture cause the next:** a drawing folds up into a house, a painting bursts and the ride comes out of it, a letter becomes paper planes. Look for the one world that holds the whole song (a letter page, a clock, a boat) and move the camera through it, rather than hopping between backdrops.
+- The pair reacts to the thing on the same word: looks, reaches, runs, hides.
+- Meaning beats dictionary: read the whole line before choosing. If a word fits nothing, build a new object.
+
 - One sentence with a want, an obstacle and a payoff, that can be told in the caption.
 - One object carries it: in the first 3 s, in most scenes, and in the last frame.
 - The first 1-1.5 s has no words: a wide shot that sets the place.
@@ -66,6 +84,7 @@ Starting palettes (top / mid / low): dusk `#232c7a #b0628a #ef9a6c`, night `#0a1
 ## 7. Before you hand over
 - [ ] Spelling matches the user's lines, every line is there
 - [ ] No scene over 5 words
+- [ ] Sound off, words covered: can you tell what each scene is about?
 - [ ] Audit clean, and the stills looked at
 - [ ] Hero words readable at phone size, faces lit and never covered by words
 - [ ] Both faces seen clearly at least twice

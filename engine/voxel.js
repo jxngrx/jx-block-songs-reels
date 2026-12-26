@@ -5,6 +5,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { TexturePass } from 'three/addons/postprocessing/TexturePass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 export { THREE };
 
@@ -40,6 +41,19 @@ const TAU = Math.PI * 2, BOX = new THREE.BoxGeometry(1, 1, 1);
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), EU = new THREE.Euler(), P = new THREE.Vector3(), SC = new THREE.Vector3();
 const compose = (p, r, s) => M.compose(P.set(...p), Q.setFromEuler(EU.set(...r)), Array.isArray(s) ? SC.set(...s) : SC.setScalar(s));
 
+const RIM = { value: new THREE.Color() };
+/** Satin blocks: a soft highlight from every light, and a faint sky-coloured edge where a face turns away. */
+export const satin = (o = {}) => { const m = new THREE.MeshPhongMaterial({ shininess: 26, specular: '#262626', ...o }); m.onBeforeCompile = (s) => { s.uniforms.rim = RIM; s.fragmentShader = 'uniform vec3 rim;\n' + s.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight += rim * (0.25 + diffuseColor.rgb) * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);\n#include <opaque_fragment>'); }; return m; };
+// Last look before the screen, in linear light: highlights roll off instead of clipping, colour can be held back, edges fall away.
+const GRADE = { uniforms: { tDiffuse: { value: null }, sat: { value: 1 }, keep: { value: new THREE.Color('#1f5fe0') }, vig: { value: 0.2 }, pure: { value: 0.12 } }, // pure: how strong a colour must be to survive sat 0; 1.9 keeps a vivid red but not skin, wood or pink
+  vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader: `uniform sampler2D tDiffuse;uniform float sat,vig,pure;uniform vec3 keep;varying vec2 u;const vec3 L=vec3(.2126,.7152,.0722);
+  void main(){vec3 c=texture2D(tDiffuse,u).rgb;float l=dot(c,L);vec3 d=c-l,k=keep-dot(keep,L);
+  float same=smoothstep(.7,.93,dot(d,k)/(length(d)*length(k)+1e-5))*smoothstep(pure,pure+.28,length(d)/(l+.05));
+  c=mix(vec3(l)*vec3(1.02,1.,.97),c,max(sat,same));
+  vec2 q=(u-.5)*vec2(.85,1.);c*=1.-vig*smoothstep(.12,.55,dot(q,q)*1.6);
+  vec3 over=max(c-.72,0.);c=min(c,.72)+.28*(1.-exp(-over/.42));gl_FragColor=vec4(c,1.);}` };
+
 /** Box whose faces are split into patches of slightly different brightness: the hand-laid look of the style. */
 export function patchBox(w, h, d, color, { patch = 0.5, jitter = 0.09, taper = 1, seed = 7 } = {}) {
   const n = (x) => Math.max(1, Math.round(x / patch)), r = rng(seed + w * 31 + h * 17 + d * 7);
@@ -48,7 +62,7 @@ export function patchBox(w, h, d, color, { patch = 0.5, jitter = 0.09, taper = 1
   const c = new Float32Array(p.count * 3);
   for (let q = 0; q < p.count; q += 6) c.fill(1 + (r() * 2 - 1) * jitter, q * 3, (q + 6) * 3);
   g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.computeVertexNormals();
-  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color, vertexColors: true }));
+  const m = new THREE.Mesh(g, satin({ color, vertexColors: true }));
   m.castShadow = m.receiveShadow = true;
   return m;
 }
@@ -101,7 +115,7 @@ export class Studio {
     }));
     this.post = new EffectComposer(r, rt());
     this.bloom = new UnrealBloomPass(new THREE.Vector2(this.W, this.H), 0.32, 0.55, 1.0);
-    this.post.addPass(new TexturePass(this.acc.texture)); this.post.addPass(this.bloom); this.post.addPass(new OutputPass());
+    this.post.addPass(new TexturePass(this.acc.texture)); this.post.addPass(this.bloom); this.post.addPass((this.grade = new ShaderPass(GRADE))); this.post.addPass(new OutputPass());
 
     const s = (this.scene = new THREE.Scene());
     this.camera = new THREE.PerspectiveCamera(50, 9 / 16, 0.05, 900);
@@ -130,7 +144,7 @@ export class Studio {
     for (const glow of [false, true]) {
       const list = items.filter((i) => !!i.glow === glow);
       if (!list.length) continue;
-      const m = new THREE.InstancedMesh(BOX, glow ? new THREE.MeshBasicMaterial() : new THREE.MeshLambertMaterial(), list.length);
+      const m = new THREE.InstancedMesh(BOX, glow ? new THREE.MeshBasicMaterial() : satin(), list.length);
       list.forEach((b, i) => {
         m.setMatrixAt(i, compose(b.p, b.r ?? [0, 0, 0], b.s ?? 1));
         m.setColorAt(i, col.set(b.c).multiplyScalar((b.glow || 1) * (1 + (r() * 2 - 1) * jitter)));
@@ -139,6 +153,13 @@ export class Studio {
     }
     parent.add(g);
     return g;
+  }
+  /** A colour that spreads: every block of `group` turns to one of `colors`, starting nearest to `from` (group space) at t and reaching the far side after dur; at `until` the old colours are back. */
+  paint(group, { t, dur = 0.9, until = 1e9, from = [0, 0, 0], colors, jitter = 0.1, seed = 21 }) {
+    const r = rng(seed), ms = []; group.traverse((m) => m.isInstancedMesh && m.instanceColor && ms.push(m));
+    const sets = ms.map((m) => { const p = new THREE.Vector3(), n = m.count, was = m.instanceColor.array.slice(), to = new Float32Array(n * 3), wait = []; for (let i = 0; i < n; i++) { m.getMatrixAt(i, M); p.setFromMatrixPosition(M); wait.push(Math.hypot(p.x - from[0], p.y - from[1], p.z - from[2])); new THREE.Color(r.pick(colors)).multiplyScalar(1 + (r() * 2 - 1) * jitter).toArray(to, i * 3); } const far = Math.max(...wait); return { m, was, to, wait: wait.map((d) => (d / far) * 0.75 + r() * 0.1), k: -1 }; });
+    this.on((T) => { const k = T > until ? 0 : clamp((T - t) / dur, 0, 1); for (const s of sets) { if (s.k === k) continue; const a = s.m.instanceColor.array; for (let i = 0; i < s.wait.length; i++) { const q = k === 1 ? 1 : clamp((k - s.wait[i]) / 0.15); if (k === 0 && s.k <= 0) break; for (let j = i * 3; j < i * 3 + 3; j++) a[j] = s.was[j] + (s.to[j] - s.was[j]) * q; } s.k = k; s.m.instanceColor.needsUpdate = true; } });
+    return group;
   }
   lamp(p, { color = '#ffb35c', power = 12, dist = 14, parent = this.scene } = {}) { const l = new THREE.PointLight(color, power, dist, 1.8); l.position.set(...p); parent.add(l); return l; }
 
@@ -151,7 +172,7 @@ export class Studio {
   word(text, { t, out = this.duration, pos = [0, 0, 0], rot = [0, 0, 0], size = 1, color = PAL.cream, depth = 2, in: enter = 'fly', exit = 'scatter', from, lead = 0.16, glow = 0.35, gap = 0, res = 22, align = 0.5, parent = this.scene, seed = 5, colors } = {}) {
     if (!(t >= 0)) throw new Error(`word "${text}" needs a start time t`);
     const { cells, w } = wordCells(text, res), u = size / res, r = rng(seed + text.length * 13 + Math.round(t * 97));
-    const mat = new THREE.MeshLambertMaterial({ color: colors ? '#fff' : color, emissive: colors ? '#000' : color, emissiveIntensity: glow });
+    const mat = satin({ color: colors ? '#fff' : color, emissive: colors ? '#000' : color, emissiveIntensity: glow });
     const mesh = new THREE.InstancedMesh(BOX, mat, cells.length), col = new THREE.Color();
     mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.position.set(...pos); mesh.rotation.set(...rot); parent.add(mesh);
     const src = from ? from.map((v, i) => v - pos[i]) : [0, -size * 0.9, size * 0.6];
@@ -211,7 +232,7 @@ export class Studio {
   // ---------- particles ----------
   /** Looping weather in a box: petals, dust, fireflies, snow, rain. Periodic over the whole video so the loop is seamless. */
   drift({ box, at = [0, 0, 0], n = 200, colors = ['#f4a6c0', '#fff'], size = 0.08, flat = true, fall = 0.6, sway = 0.5, glow = 0, parent = this.scene, seed = 9, stretch = 1 }) {
-    const r = rng(seed), mat = glow ? new THREE.MeshBasicMaterial() : new THREE.MeshLambertMaterial(), mesh = new THREE.InstancedMesh(BOX, mat, n), col = new THREE.Color();
+    const r = rng(seed), mat = glow ? new THREE.MeshBasicMaterial() : satin(), mesh = new THREE.InstancedMesh(BOX, mat, n), col = new THREE.Color();
     mesh.frustumCulled = false; mesh.castShadow = false; parent.add(mesh);
     const D = this.duration, ps = Array.from({ length: n }, (_, i) => {
       mesh.setColorAt(i, col.set(r.pick(colors)).multiplyScalar(glow || 1));
@@ -234,7 +255,7 @@ export class Studio {
   }
   /** One-shot explosion of cubes at time t: word impacts, heart bursts, transitions through a wall. */
   burst({ t, pos, n = 90, colors = ['#ffd9a0'], size = 0.09, speed = 4, life = 1.1, gravity = 5, glow = 0, up = 0.4, parent = this.scene, seed = 11 }) {
-    const r = rng(seed), mesh = new THREE.InstancedMesh(BOX, glow ? new THREE.MeshBasicMaterial() : new THREE.MeshLambertMaterial(), n), col = new THREE.Color();
+    const r = rng(seed), mesh = new THREE.InstancedMesh(BOX, glow ? new THREE.MeshBasicMaterial() : satin(), n), col = new THREE.Color();
     mesh.frustumCulled = false; parent.add(mesh);
     const ps = Array.from({ length: n }, (_, i) => { mesh.setColorAt(i, col.set(r.pick(colors)).multiplyScalar(glow || 1)); const a = r() * TAU, z = r() * 2 - 1, q = Math.sqrt(1 - z * z), v = speed * r.range(0.35, 1); return { v: [Math.cos(a) * q * v, (z + up) * v, Math.sin(a) * q * v], l: life * r.range(0.6, 1), s: size * r.range(0.5, 1.5) }; });
     this.on((T) => {
@@ -248,20 +269,21 @@ export class Studio {
 
   // ---------- camera and light ----------
   /**
-   * shots: [{t, pos, look, fov, roll, drift:[x,y,z]/s, push, whip}] - the camera ARRIVES at t, having left the last shot `whip` seconds earlier.
+   * shots: [{t, pos, look, fov, roll, drift:[x,y,z]/s, push, track:[x,y,z]/s, whip}] - the camera ARRIVES at t, having left the last shot `whip` seconds earlier.
    * via:[x,y,z] bows the path (e.g. down through an arch instead of through its bricks). ease: 'whip' (default) | 'io' for a slow glide.
+   * track moves camera and look point together: ride along with something at that speed.
    * drift / push keep it alive between moves (push = units/s toward the look point). loop: true returns to shot 0 at the end.
    */
   camera_(shots, { loop = true, loopWhip = 0.7, loopVia } = {}) {
     const need = shots.every((s) => s.t >= 0 && s.pos && s.look);
     if (!need || shots[0].t !== 0) throw new Error('shots need t, pos, look, and the first must be at t = 0');
-    this.shots = shots.map((s) => ({ fov: 50, roll: 0, drift: [0, 0, 0], push: 0, whip: 0.3, ...s }));
+    this.shots = shots.map((s) => ({ fov: 50, roll: 0, drift: [0, 0, 0], track: [0, 0, 0], push: 0, whip: 0.3, ...s }));
     if (loop) this.shots.push({ ...this.shots[0], t: this.duration, whip: loopWhip, via: loopVia });
     this.shots.forEach((s, i, a) => { if (i && s.t - s.whip < a[i - 1].t - 1e-6) throw new Error(`shot at ${s.t}s starts its whip before the previous shot (${a[i - 1].t}s) arrives`); });
   }
   camAt(t) {
     const S = this.shots; let i = S.length - 1; while (i > 0 && t < S[i].t) i--;
-    const held = (s, T) => { const e = Math.max(0, T - s.t), d = s.look.map((v, k) => v - s.pos[k]), L = Math.hypot(...d) || 1; return { pos: s.pos.map((v, k) => v + s.drift[k] * e + (d[k] / L) * s.push * e), look: s.look, fov: s.fov, roll: s.roll }; };
+    const held = (s, T) => { const e = Math.max(0, T - s.t), d = s.look.map((v, k) => v - s.pos[k]), L = Math.hypot(...d) || 1; return { pos: s.pos.map((v, k) => v + (s.drift[k] + s.track[k]) * e + (d[k] / L) * s.push * e), look: s.look.map((v, k) => v + s.track[k] * e), fov: s.fov, roll: s.roll }; };
     let c = held(S[i], t); const n = S[i + 1];
     if (n && t > n.t - n.whip) { const k = ease[n.ease ?? 'whip']((t - n.t + n.whip) / n.whip); c = { pos: lerp(c.pos, n.pos, k), look: lerp(c.look, n.look, k), fov: lerp(c.fov, n.fov, k), roll: lerp(c.roll, n.roll, k) }; if (n.via) c.pos = c.pos.map((v, a) => v + n.via[a] * Math.sin(k * Math.PI)); }
     else if (i && S[i].t < this.duration) { const e = t - S[i].t, a = Math.exp(-e * 8) * Math.sin(e * 13) * 0.035; c.pos = c.pos.map((v, k) => v + clamp(S[i].pos[k] - S[i - 1].pos[k], -8, 8) * a); }
@@ -269,10 +291,10 @@ export class Studio {
     c.pos = [c.pos[0] + h * Math.sin(w * q), c.pos[1] + h * 0.7 * Math.sin(w * (q + 1)), c.pos[2]];
     return c;
   }
-  /** Sky and light keys: {t, top, mid, low, sun:{dir,color,power}, sky:{color,power}, amb, fog:[near,far], fogColor, bloom}. Blends between keys. */
+  /** Sky and light keys: {t, top, mid, low, sun:{dir,color,power}, sky:{color,power}, amb, fog:[near,far], fogColor, bloom, sat, keep}. sat below 1 drains every colour except those close to `keep`. Blends between keys. */
   env(keys) {
     const c3 = (h) => new THREE.Color(h).toArray();
-    this.envs = keys.map((k) => ({ t: k.t, v: [...c3(k.top), ...c3(k.mid), ...c3(k.low), ...c3(k.sun.color), ...c3(k.sky.color), ...c3(k.fogColor ?? k.low), k.sun.power, k.sky.power, k.amb ?? 0.35, ...(k.fog ?? [60, 400]), ...new THREE.Vector3(...k.sun.dir).normalize().toArray(), k.bloom ?? 0.32], ease: k.ease }));
+    this.envs = keys.map((k) => ({ t: k.t, v: [...c3(k.top), ...c3(k.mid), ...c3(k.low), ...c3(k.sun.color), ...c3(k.sky.color), ...c3(k.fogColor ?? k.low), k.sun.power, k.sky.power, k.amb ?? 0.35, ...(k.fog ?? [60, 400]), ...new THREE.Vector3(...k.sun.dir).normalize().toArray(), k.bloom ?? 0.32, k.sat ?? 1, ...c3(k.keep ?? '#1f5fe0')], ease: k.ease }));
   }
 
   finish() {
@@ -321,7 +343,7 @@ export class Studio {
       this.sky.material.uniforms.a.value.fromArray(E, 0); this.sky.material.uniforms.b.value.fromArray(E, 3); this.sky.material.uniforms.c.value.fromArray(E, 6); this.sky.position.copy(cam.position);
       this.scene.fog.color.fromArray(E, 15); [this.scene.fog.near, this.scene.fog.far] = [E[21], E[22]];
       this.sun.color.fromArray(E, 9); this.sun.intensity = E[18] * Math.PI; this.dome.color.fromArray(E, 12); this.dome.intensity = E[19] * Math.PI; this.amb.color.fromArray(E, 12); this.amb.intensity = E[20] * Math.PI;
-      this.bloom.strength = E[26];
+      this.bloom.strength = E[26]; this.grade.uniforms.sat.value = E[27]; this.grade.uniforms.keep.value.fromArray(E, 28); RIM.value.fromArray(E, 12).multiplyScalar(E[19] * 0.55);
       const S = at.shadow ?? clamp(dist * 1.6, 10, 45);
       for (const [l, d] of [[this.sun, [E[23] + (h5 - 0.5) * 0.05, E[24] + (h7 - 0.5) * 0.05, E[25] + (h3 - 0.5) * 0.05]], [this.dome, [Math.cos(h2 * TAU) * Math.sqrt(1 - h3 * 0.85), Math.sqrt(0.12 + h3 * 0.85), Math.sin(h2 * TAU) * Math.sqrt(1 - h3 * 0.85)]]]) {
         l.target.position.set(...c.look); l.position.set(...c.look).addScaledVector(new THREE.Vector3(...d).normalize(), 90);

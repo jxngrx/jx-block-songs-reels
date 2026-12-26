@@ -1,5 +1,5 @@
 // Set pieces, all made from V.blocks. Copy the pattern for anything a song needs: list cubes, jitter them, done.
-import { THREE, rng, clamp } from 'voxel';
+import { THREE, rng, clamp, ease, satin } from 'voxel';
 const TAU = Math.PI * 2;
 
 export function floor(V, { w = 24, d = 24, at = [0, 0, 0], tile = 2, colors = ['#d9b48c', '#c79a72', '#b9855f', '#e2c29c'], gap = 0.04, bump = 0.05, seed = 1, ...o } = {}) {
@@ -105,4 +105,58 @@ export function lantern(V, { at = [0, 0, 0], size = 0.5, color = '#ffd08a', powe
   const s = size, it = [{ p: [0, 0, 0], s: [s * 0.55, s * 0.75, s * 0.55], c: color, glow: 1.8 }, { p: [0, s * 0.5, 0], s: [s, s * 0.14, s], c: '#d9a441' }, { p: [0, -s * 0.5, 0], s: [s, s * 0.14, s], c: '#d9a441' }, { p: [0, s * 0.72, 0], s: [s * 0.3, s * 0.3, s * 0.1], c: '#d9a441' }];
   for (const x of [-1, 1]) for (const z of [-1, 1]) it.push({ p: [x * s * 0.42, 0, z * s * 0.42], s: [s * 0.1, s, s * 0.1], c: '#d9a441' });
   const g = V.blocks(it, { parent }); g.position.set(...at); g.light = V.lamp([0, 0, 0], { parent: g, power, dist: 10, color: '#ffb35c' }); return g;
+}
+
+const BOX = new THREE.BoxGeometry(1, 1, 1), V3 = THREE.Vector3, M = new THREE.Matrix4(), Q = new THREE.Quaternion(), UP = new V3(0, 1, 0);
+/** Straight bar between two points, as an item for V.blocks. */
+export const bar = (a, b, w, c, o = {}) => { const d = new V3(...b).sub(new V3(...a)), e = new THREE.Euler().setFromQuaternion(Q.setFromUnitVectors(UP, d.clone().normalize())); return { p: a.map((v, i) => (v + b[i]) / 2), s: [w, d.length(), w], r: [e.x, e.y, e.z], c, ...o }; };
+/** Soft light shafts fanning down from `at`, facing +z. Put them behind the people, 2-3 units in front of the back wall. power 0.1-0.3 soothes, more shouts. */
+export function beams(V, { at, n = 6, length = 16, spread = 0.9, tilt = 0, width = 1.5, color = '#ffe2b0', power = 0.18, parent = V.scene, seed = 31 } = {}) {
+  const r = rng(seed), g = new THREE.Group(); g.position.set(...at); parent.add(g);
+  for (let i = 0; i < n; i++) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { c: { value: new THREE.Color(color) }, k: { value: 0 } }, vertexShader: 'varying vec2 u;void main(){u=uv;vec3 p=position;p.x*=mix(1.,.35,uv.y);gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}', fragmentShader: 'uniform vec3 c;uniform float k;varying vec2 u;void main(){float x=abs(u.x-.5)*2.;gl_FragColor=vec4(c,k*pow(1.-x,1.6)*smoothstep(0.,.55,u.y)*smoothstep(1.,.8,u.y));}' }));
+    const w = width * r.range(0.6, 1.7), a = tilt + (n > 1 ? i / (n - 1) - 0.5 : 0) * spread + r.range(-0.05, 0.05), h = G(g, i * 0.05), f = Math.round(r.range(1, 3) * V.duration / 9) || 1, ph = r() * TAU;
+    m.raycast = () => {}; m.scale.set(w, length, 1); m.position.y = -length / 2; h.rotation.z = a; h.add(m);
+    V.on((t) => { m.material.uniforms.k.value = power * (0.7 + 0.3 * Math.sin((TAU * f * t) / V.duration + ph)); });
+  }
+  return g;
+}
+const G = (parent, z = 0) => { const g = new THREE.Group(); g.position.z = z; parent.add(g); return g; };
+/** Flowers that burst out of the ground in a ring spreading from `from`, starting at t. size = height of a tall one. */
+export function bloom(V, { t, dur = 1.1, n = 320, at = [0, 0, 0], r: R = 14, from = [0, 0], colors = ['#1f5fe0', '#3f7ff0', '#164bb8', '#6ea2ff'], heart = '#ffd257', size = 1.3, lean = [0.25, 0.75], keep = () => true, parent = V.scene, seed = 32 } = {}) {
+  const r = rng(seed), fl = []; while (fl.length < n) { const a = r() * TAU, q = Math.sqrt(r()) * R, x = Math.cos(a) * q, z = Math.sin(a) * q; if (!keep(x, z)) { n--; continue; } fl.push({ x, z, h: size * r.range(0.45, 1), c: r.pick(colors), w: size * r.range(0.2, 0.3), y: r() * TAU, d: Math.hypot(x - from[0], z - from[1]), lean: r.range(...lean), j: r() * 0.12 }); }
+  const far = Math.max(...fl.map((f) => f.d)), P = 6, per = P + 4, m = new THREE.InstancedMesh(BOX, satin(), n * per), col = new THREE.Color(); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.position.set(...at); parent.add(m);
+  fl.forEach((f, i) => { for (let j = 0; j < per; j++) m.setColorAt(i * per + j, col.set(j < P ? f.c : j === P ? heart : '#3f8f4a').multiplyScalar(r.range(0.88, 1.12))); });
+  const head = new THREE.Matrix4(), loc = new THREE.Matrix4(), e = new THREE.Euler(), p = new V3(), s = new V3(), set = (i, base, x, y, z, rx, ry, rz, a, b, c) => { loc.compose(p.set(x, y, z), Q.setFromEuler(e.set(rx, ry, rz, 'YXZ')), s.set(a, b, c)); m.setMatrixAt(i, base ? M.multiplyMatrices(base, loc) : loc); };
+  let was = -1;
+  V.on((T) => {
+    for (let o = m; o; o = o.parent) if (!o.visible) return;
+    const k = clamp((T - t) / dur, 0, 1.5); if (k === was) return; was = k;
+    fl.forEach((f, i) => {
+      const q = clamp((k - (f.d / far) * 0.75 - f.j) / 0.3), g = q <= 0 ? 0 : Math.max(0.001, ease.back(q)), h = f.h * g, w = f.w * g, o = i * per;
+      head.compose(new V3(f.x, h, f.z), new THREE.Quaternion().setFromEuler(new THREE.Euler(f.lean, f.y * 0.25 - 0.8, 0, 'YXZ')), new V3(1, 1, 1));
+      for (let j = 0; j < P; j++) { const a = (j / P) * TAU; set(o + j, head, Math.sin(a) * w * 0.85, w * 0.12, Math.cos(a) * w * 0.85, -0.35, a, 0, w * 0.8, w * 0.28, w * 1.15); }
+      set(o + P, head, 0, w * 0.2, 0, 0, 0, 0, w * 0.62, w * 0.4, w * 0.62); set(o + P + 1, null, f.x, h / 2, f.z, 0, 0, 0, w * 0.24, h, w * 0.24);
+      for (const [j, sg] of [[2, 1], [3, -1]]) set(o + P + j, null, f.x + sg * w * 0.6, h * (0.25 + j * 0.06), f.z, 0, f.y, sg * 0.5, w * 1.1, w * 0.14, w * 0.5);
+    });
+    m.instanceMatrix.needsUpdate = true;
+  });
+  return m;
+}
+/** Bicycle facing +z, wheels turn with `dist(t)` = distance travelled. Riders: driver at [0, 0.95, -0.1] pose pedal, passenger at [0, 0.95, -1.25] pose ride. */
+export function cycle(V, { color = '#1f5fe0', dist = () => 0, parent = V.scene } = {}) {
+  const g = G(parent), K = '#23263a', C = '#d9dde6', wheels = [1.65, -1.45].map((z) => { const w = new THREE.Group(); w.position.set(0, 0.78, z); g.add(w); const it = []; for (let i = 0; i < 22; i++) { const a = (i / 22) * TAU; it.push({ p: [0, Math.cos(a) * 0.72, Math.sin(a) * 0.72], s: [0.13, 0.13, 0.23], r: [a, 0, 0], c: K }); } for (let i = 0; i < 6; i++) it.push({ p: [0, 0, 0], s: [0.03, 1.36, 0.03], r: [(i / 6) * Math.PI, 0, 0], c: C }); it.push({ p: [0, 0, 0], s: [0.24, 0.2, 0.2], c: C }); V.blocks(it, { parent: w }); return w; });
+  V.blocks([bar([0, 0.78, -1.45], [0, 0.85, 0.05], 0.1, color), bar([0, 0.85, 0.05], [0, 1.75, 1.2], 0.13, color), bar([0, 1.75, -0.35], [0, 1.72, 1.2], 0.13, color), bar([0, 0.85, 0.05], [0, 1.95, -0.4], 0.12, color), bar([0, 0.78, -1.45], [0, 1.75, -0.35], 0.1, color), bar([0, 0.78, 1.65], [0, 2.25, 1.1], 0.12, C),
+    { p: [0, 2.3, 1.02], s: [1.35, 0.1, 0.1], c: C }, ...[-1, 1].map((s) => ({ p: [s * 0.62, 2.3, 0.9], s: [0.14, 0.14, 0.34], c: K })), { p: [0, 2.0, -0.42], s: [0.42, 0.14, 0.62], c: K }, { p: [0, 1.88, -1.4], s: [0.6, 0.1, 1.05], c: K }, bar([0.2, 0.78, -1.45], [0.2, 1.85, -1.65], 0.07, C), bar([-0.2, 0.78, -1.45], [-0.2, 1.85, -1.65], 0.07, C),
+    { p: [0, 1.98, 1.42], s: [0.26, 0.26, 0.2], c: '#fff0c0', glow: 1.8 }, { p: [0, 1.55, 1.75], s: [0.24, 0.07, 0.7], r: [0.35, 0, 0], c: color }, { p: [0, 1.6, -1.5], s: [0.24, 0.07, 0.9], c: color }].map((x) => ({ ...x, c: x.c ?? color })), { parent: g });
+  const crank = G(g); crank.position.set(0, 0.85, 0.05); V.blocks([{ p: [0.2, 0.17, 0], s: [0.08, 0.4, 0.1], c: C }, { p: [-0.2, -0.17, 0], s: [0.08, 0.4, 0.1], c: C }, { p: [0.34, 0.36, 0], s: [0.3, 0.07, 0.2], c: K }, { p: [-0.34, -0.36, 0], s: [0.3, 0.07, 0.2], c: K }], { parent: crank });
+  V.on((t) => { const a = dist(t) / 0.78; wheels.forEach((w) => (w.rotation.x = a)); crank.rotation.x = a * 0.7; g.rotation.z = Math.sin(a * 0.7) * 0.025; });
+  return g;
+}
+/** Folded paper planes. path(i, k, r) -> [x, y, z] for plane i at its own progress k 0-1; each leaves at t0 + i * every and lives `life` s. */
+export function planes(V, { n = 60, t0 = 0, every = 0.03, life = 2.5, size = 0.6, path, color = '#fbf7ee', parent = V.scene } = {}) {
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.9, 0.62, 0.1, -0.6, 0.06, 0.04, -0.6, 0, 0, 0.9, -0.06, 0.04, -0.6, -0.62, 0.1, -0.6, 0, 0, 0.9, 0.06, 0.04, -0.6, 0, -0.28, -0.55, 0, 0, 0.9, 0, -0.28, -0.55, -0.06, 0.04, -0.6], 3)); geo.computeVertexNormals();
+  const m = new THREE.InstancedMesh(geo, satin({ color, side: THREE.DoubleSide, emissive: color, emissiveIntensity: 0.12 }), n); m.frustumCulled = false; m.castShadow = true; parent.add(m); const o = new THREE.Object3D(), a = new V3();
+  V.on((t) => { for (let i = 0; i < n; i++) { const k = (t - t0 - i * every) / life, on = k > 0 && k < 1; o.scale.setScalar(on ? size * Math.min(1, k * 8, (1 - k) * 8) : 0); if (on) { o.position.set(...path(i, k)); a.set(...path(i, k + 0.01)); o.lookAt(a); o.rotateZ(Math.sin(t * 3 + i) * 0.35); } o.updateMatrix(); m.setMatrixAt(i, o.matrix); } m.instanceMatrix.needsUpdate = true; });
+  return m;
 }

@@ -56,14 +56,25 @@ Read `references/rules.md` now. It holds the rules for modelling, light, shadows
 
 1. **One sentence:** who wants what, what is in the way, how it ends.
 2. **One object** that is there at the start, causes the changes, and is there at the end.
-3. **One row per scene:** words / hero word / literal picture of it / place / what the pair does / light. **Never more than 5 words in a scene**, then a new place. `plan()` does the splitting.
-4. **Loop:** the last scene is back in the first place.
+3. **One row per word that means something:** word / what is seen / how it moves / which scene. **Every noun, verb and feeling gets its own picture, which appears on the sung word.** Test: with the sound off, could someone guess the lyric? A pretty place with the pair posing in it fails.
+4. **One row per scene:** words / hero word / main picture / place / what the pair does / light. **Never more than 5 words in a scene**, then a new place. `plan()` does the splitting.
+5. **Loop:** the last scene is back in the first place.
+
+Get a first version of the table, then improve it by meaning:
+
+```bash
+node "<skill>/engine/story.mjs" words.json --out story.json
+```
+
+It prints the picture for each scene from a built-in list (`engine/lexicon.mjs`: 51 pictures and 9 colours, Hindi, Hinglish and English words). It knows words, not sentences: correct what it misreads in `story.json`, and build what is missing. Format: `{"motif":"cage","scenes":[{"place":"sky","him":"offer","her":"shy","hero":1,"things":[{"word":1,"thing":"cage"},{"word":3,"name":"kite","blocks":[{"p":[0,2,0],"s":[1,1,0.2],"c":"#d3202c"}]}]}]}`, one entry per scene in order.
 
 Invent a new story, object, couple and places for each song. Tell the user the plan in 5-8 lines. If they asked for the finished video, carry on without waiting.
 
 ## 5. Write the scene
 
-Start from `examples/worlds.js` (many places, the normal case). `examples/demo.js` shows one continuous place and nearly every kit piece.
+**Fast way:** copy `engine/auto.js` to `<song-slug>/scene.js` beside `words.json` and `story.json`. It stages every picture on its word, puts the pair inside cages and in front of crowds, and passes the audit. Edit scenes by hand where the song deserves more.
+
+**By hand:** start from `examples/worlds.js` (many places, the normal case). `examples/demo.js` shows one continuous place and nearly every kit piece.
 
 ```js
 import { PAL } from 'voxel';
@@ -88,7 +99,10 @@ export default { duration: P.at(-1).leave + 2.5, fps: 30, build(V) {
 | `V.drift`, `V.burst` | Snow, petals, fireflies, rain; one-off explosions |
 | `V.on(t => ...)` | Anything custom. Depends on `t` only: no state, no `Math.random` |
 | `actor(V, {...}).play([...])` | People: outfits, colours, poses, moods. Props go in `.hand.L` / `.hand.R` |
+| `MAKE.cage(V, group, {t, nth})` from `voxel/things` | 48 ready animated objects, 4 high, on y = 0; returns `update(secondsSinceWord, t)` |
 | `kit.*` | floor, wall, gate, tree, house, hills, water, disc, stars, lights, flowers, clouds, heart, lantern |
+| `V.paint(group, {t,dur,from,until,colors})` | A colour that spreads over blocks from a point |
+| `kit.bloom`, `kit.cycle`, `kit.planes`, `kit.beams` | Flowers bursting open, bicycle for two, paper planes, soft light shafts |
 
 Options are in the comment above each function in `engine/`. A person is 3.3 high and faces +z at `yaw: 0`. Take action times from the words (`P[k].words[n].t`), never typed-in seconds, so a retime cannot break the scene.
 

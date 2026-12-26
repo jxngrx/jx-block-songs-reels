@@ -105,6 +105,10 @@ references/rules.md   modelling, light, shadow, word, camera and story rules, wi
 engine/setup.mjs      checks your computer
 engine/align.mjs      finds when each word is sung
 engine/timing.mjs     the same from an LRC file
+engine/story.mjs      picks what each word shows (--ai claude: your Claude login plans it)
+engine/lexicon.mjs    words to pictures: Hindi, Hinglish, English
+engine/things.js      48 animated objects: cage, house, moon, boat, letter...
+engine/auto.js        ready scene that stages every picture on its word
 engine/scenes.js      splits lines into scenes of five words or fewer
 engine/voxel.js       renderer: light, shadows, words, camera, audit
 engine/actor.js       the block people

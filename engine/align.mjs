@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Finds when each lyric word is sung. Runs on this computer only; no audio is uploaded.
 // Usage: node align.mjs song.mp3 lines.txt --start 59 [--lang hi] [--model file.bin] [--lead 1.5] [--out words.json]     (self-test: --test)
+//        node align.mjs song.mp3 --draft [--lang hi]     -> JSON {start, lines}: a first transcript for the user to correct
 // --start = roughly where in the song the first line begins. lines.txt = one lyric line per row, in the script the singer's language uses.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -26,6 +27,12 @@ export function match(words, heard) {
   const hits = words.map(() => []);
   for (let i = n, j = m; i && j;) { const d = D[at(i, j)]; if (d === 1) { hits[A[i - 1].i].unshift([A[i - 1].k, B[j - 1].t]); i--; j--; } else if (d === 2) i--; else j--; }
   return hits.map((h, i) => (h.length >= Math.max(1, norm(words[i]).length / 3) ? h[0][1] - 0.08 * h[0][0] : undefined));
+}
+/** Heard words -> lines for a person to correct: cut where the singer pauses longest, until no line is over 7 words. */
+export function draft(heard) {
+  const H = heard.map((h) => ({ ...h, w: h.text.replace(/\ufffd/g, '').trim() })).filter((h) => h.w), out = [];
+  const cut = (a) => { const gap = (i) => a[i].t - a[i - 1].t; let at = 0; for (let i = 1; i < a.length; i++) if ((gap(i) > 1.4 || (a.length > 7 && i > 1 && i < a.length - 1)) && (!at || gap(i) > gap(at))) at = i; if (at) { cut(a.slice(0, at)); cut(a.slice(at)); } else if (a.length) out.push(a.map((h) => h.w).join(' ')); };
+  cut(H); return { start: H[0] ? +H[0].t.toFixed(2) : 0, lines: out };
 }
 /** Fill words that were not heard and force the order, using syllable weight between trusted neighbours. */
 export function repair(words, times) {
@@ -59,11 +66,16 @@ if (process.argv[2] === '--test') {
   assert.deepEqual(guessed, [1]); assert(t[0] === 1 && t[1] > 1 && t[1] < 2 && t[2] === 2 && t.every((x, i) => !i || x > t[i - 1]));
   assert.throws(() => repair(W, [1, undefined, undefined, undefined, undefined]), /recognised/);
   assert.equal(norm('आशिक़'), norm('आशिक'));
+  assert.deepEqual(draft([{ text: ' a', t: 3 }, { text: ' b', t: 3.4 }, { text: ' c', t: 6 }]), { start: 3, lines: ['a b', 'c'] });
   console.log('align ok');
 } else if (isMain(import.meta.url)) {
-  const S = { type: 'string' }, { values: a, positionals: [audio, linesFile] } = parseArgs({ allowPositionals: true, options: { start: S, lang: S, model: S, lead: S, out: S } });
+  const S = { type: 'string' }, { values: a, positionals: [audio, linesFile] } = parseArgs({ allowPositionals: true, options: { start: S, lang: S, model: S, lead: S, out: S, draft: { type: 'boolean' } } });
   const die = (m) => { console.error(m); process.exit(2); };
   const start = Number(a.start), lead = Number(a.lead ?? 1.5);
+  if (a.draft) {
+    const bin = model(a.model); if (!audio || !fs.existsSync(audio)) die('missing file: ' + audio); if (!has('whisper-cli', '--help') || !bin) die('voice sync needs whisper-cli and a speech model: run setup.mjs');
+    try { console.log(JSON.stringify(draft(transcribe(audio, 0, 600, { model: bin, lang: a.lang ?? 'hi' })))); process.exit(0); } catch (e) { console.error(e.message); process.exit(1); }
+  }
   if (!audio || !linesFile || !a.start || Number.isNaN(start) || Number.isNaN(lead)) die('usage: align.mjs song.mp3 lines.txt --start <seconds> [--lang hi] [--model file.bin] [--lead 1.5] [--out words.json]');
   for (const f of [audio, linesFile]) if (!fs.existsSync(f)) die('missing file: ' + f);
   const bin = model(a.model); if (!has('whisper-cli', '--help') || !bin) die('voice sync needs whisper-cli and a speech model: run setup.mjs for the install commands, or use timing.mjs with an LRC file');

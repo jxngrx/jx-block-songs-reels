@@ -49,7 +49,7 @@ const server = http.createServer(async (req, res) => {
       const args = ['-v', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(m.fps), '-i', '-'];
       if (stills) args.push('-vf', `scale=${Math.floor(1944 / cols)}:-2,tile=${cols}x${Math.ceil(total / cols)}`, '-frames:v', '1', '-q:v', '3', a.out);
       else {
-        if (a.audio) args.push('-ss', String(start), '-i', a.audio, '-map', '0:v', '-map', '1:a', '-af', `afade=t=out:st=${Math.max(0, total / m.fps - 0.6)}:d=0.6`, '-c:a', 'aac', '-b:a', '256k', '-ar', '48000');
+        if (a.audio) args.push('-ss', String(start), '-i', a.audio, '-map', '0:v', '-map', '1:a', '-af', `apad,afade=t=out:st=${Math.max(0, total / m.fps - 0.6)}:d=0.6`, '-c:a', 'aac', '-b:a', '256k', '-ar', '48000');
         args.push('-t', String(total / m.fps), '-vf', 'scale=out_color_matrix=bt709:out_range=tv', '-c:v', 'libx264', '-crf', '17', '-preset', 'medium', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', a.out);
       }
       ff = spawn('ffmpeg', args, { stdio: ['pipe', 'inherit', 'inherit'] });
