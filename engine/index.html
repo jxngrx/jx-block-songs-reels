@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#000}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"/engine/vendor/three.module.js","three/addons/":"/engine/vendor/addons/","voxel":"/engine/voxel.js","voxel/actor":"/engine/actor.js","voxel/kit":"/engine/kit.js","voxel/scenes":"/engine/scenes.js"}}</script>
+<script type="module">
+// Renders every requested time and POSTs a JPEG back to render.mjs. No rAF: output is a pure function of t.
+const fail = (e) => fetch('/error', { method: 'POST', body: String(e?.stack || e?.message || e) });
+addEventListener('error', (e) => fail(e.error || e.message));
+addEventListener('unhandledrejection', (e) => fail(e.reason));
+const job = await (await fetch('/job')).json();
+const { Studio } = await import('voxel');
+const { default: scene } = await import('/project/' + job.scene);
+const V = new Studio({ ...job, duration: scene.duration, fps: scene.fps ?? 30 });
+document.body.append(V.canvas);
+await scene.build(V);
+V.finish();
+if (!job.noAudit) await fetch('/warn', { method: 'POST', body: JSON.stringify(V.audit()) });
+const times = job.stills ?? Array.from({ length: Math.round((job.to ?? scene.duration) * V.fps) - Math.round((job.from ?? 0) * V.fps) }, (_, i) => (Math.round((job.from ?? 0) * V.fps) + i) / V.fps);
+await fetch('/start', { method: 'POST', body: JSON.stringify({ n: times.length, fps: V.fps }) });
+for (const t of times) {
+  V.render(t);
+  const blob = await new Promise((r) => V.canvas.toBlob(r, 'image/jpeg', 0.95));
+  const res = await fetch('/frame', { method: 'POST', body: blob });
+  if (!res.ok) throw new Error('frame rejected');
+}
+await fetch('/done', { method: 'POST' });
+</script>
