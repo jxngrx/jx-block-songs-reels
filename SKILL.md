@@ -126,7 +126,7 @@ node "<skill>/engine/render.mjs" scene.js --audio "song.mp3" --audio-start 58.64
 node "<skill>/engine/verify.mjs" final.mp4
 ```
 
-About 9 frames a second on an Apple M4, so roughly 3 minutes for a 60 s video. If your shell stops long commands, run it in the background. Look at stills again after any change.
+Videos are drawn by the Rust renderer in `engine/fast/` (Mac with Rust installed; it builds itself once, about a minute): roughly 35-50 s for a 60 s video on an Apple M4. The scene stays plain JS. If Rust cannot draw something, the run says why and Chrome draws the video instead, about 3 times slower. To stay fast use `V.blocks`, `patchBox`, `satin()` and the kit, not other materials or see-through objects. `--slow` forces Chrome. If your shell stops long commands, run it in the background. Look at stills again after any change.
 
 ## 7. Hand over
 

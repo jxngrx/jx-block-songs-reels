@@ -89,7 +89,7 @@ Installed with git? Use the folder you cloned into.
 | Node 20+, Google Chrome or Chromium, ffmpeg | making videos |
 | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and a speech model (about 550 MB) | voice sync; optional if you have an LRC file |
 
-Built and tested on macOS (Apple M4), where a 60 s video takes about 3 minutes. Linux and Windows paths are included but not tested yet: reports welcome.
+Built and tested on macOS (Apple M4), where a 60 s video takes roughly 35-50 s with [Rust](https://rustup.rs) installed, or 2-3 minutes without it. Linux and Windows paths are included but not tested yet: reports welcome.
 
 ## Try it without a song
 

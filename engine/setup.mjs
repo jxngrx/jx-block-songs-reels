@@ -23,6 +23,7 @@ if (isMain(import.meta.url)) {
     ['Google Chrome or Chromium', !!chrome(), 'install it, or set CHROME=/path/to/chrome', true],
     ['ffmpeg', has('ffmpeg'), 'macOS: brew install ffmpeg | Linux: apt install ffmpeg | Windows: winget install ffmpeg', true],
     ['ffprobe', has('ffprobe'), 'comes with ffmpeg', true],
+    ['Rust (final render about 4x faster, Mac only)', has('cargo', '--version'), 'https://rustup.rs. Without it videos still render, only slower', false],
     ['1 GB free disk', freeGB(process.cwd()) > 1 && freeGB(os.tmpdir()) > 1, `only ${freeGB(process.cwd()).toFixed(1)} GB free here: renders fail when the disk fills`, true],
     ...(process.platform === 'linux' ? [['Hindi font', /\S/.test(spawnSync('fc-list', [':lang=hi'], { encoding: 'utf8' }).stdout ?? ''), 'apt install fonts-noto-core (Hindi words draw as empty boxes without it)', false]] : []),
     ['whisper-cli (voice sync)', has('whisper-cli', '--help'), 'macOS: brew install whisper-cpp | others: github.com/ggml-org/whisper.cpp', false],

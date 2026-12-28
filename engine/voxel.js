@@ -43,7 +43,7 @@ const compose = (p, r, s) => M.compose(P.set(...p), Q.setFromEuler(EU.set(...r))
 
 /** Self-lit pieces get no sun, so a plain multiplier under 1 would make them darker than their neighbours. */
 const shine = (glow) => (glow ? Math.max(glow, 0.7 + 0.3 * glow) : 1);
-const RIM = { value: new THREE.Color() };
+export const RIM = { value: new THREE.Color() };
 /** Satin blocks: a soft highlight from every light, tinted by the block so black hair stays black, and a faint sky-coloured edge where a face turns away. */
 export const satin = (o = {}) => { const m = new THREE.MeshPhongMaterial({ shininess: 30, specular: '#4a4a4a', ...o }); m.onBeforeCompile = (s) => { s.uniforms.rim = RIM; s.fragmentShader = 'uniform vec3 rim;\n' + s.fragmentShader.replace('#include <lights_phong_fragment>', '#include <lights_phong_fragment>\nmaterial.specularColor *= diffuseColor.rgb;').replace('#include <opaque_fragment>', 'outgoingLight += rim * (0.25 + diffuseColor.rgb) * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);\n#include <opaque_fragment>'); }; return m; };
 // Last look before the screen, in linear light: highlights roll off instead of clipping, colour can be held back, edges fall away.

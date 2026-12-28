@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Usage: node render.mjs scene.js --out out.mp4 [--audio song.m4a --audio-start 12.3] [--from s --to s] [--scale 0.5] [--quality 1]
 //        node render.mjs scene.js --stills 0,1.5,3 --out sheet.jpg      (contact sheet)
+// Videos are drawn by the Rust renderer in fast/, or here in Chrome when it cannot draw the scene. --slow forces Chrome.
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,9 +10,10 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { chrome as findChrome, freeGB, has } from './setup.mjs';
+import { fast } from './fast/fast.mjs';
 
 const S = { type: 'string' };
-const { values: a, positionals: [sceneArg] } = parseArgs({ allowPositionals: true, options: { out: S, audio: S, 'audio-start': S, from: S, to: S, scale: S, quality: S, stills: S, cols: S } });
+const { values: a, positionals: [sceneArg] } = parseArgs({ allowPositionals: true, options: { out: S, audio: S, 'audio-start': S, from: S, to: S, scale: S, quality: S, stills: S, cols: S, slow: { type: 'boolean' } } });
 if (!sceneArg || !a.out) { console.error('usage: render.mjs scene.js --out file.mp4|sheet.jpg [--stills t,t] [--audio f --audio-start s] [--from s --to s] [--scale .5] [--quality 1]'); process.exit(2); }
 const ENGINE = path.dirname(fileURLToPath(import.meta.url));
 const scene = path.resolve(sceneArg), PROJECT = path.dirname(scene);
@@ -25,6 +27,7 @@ if (!has('ffmpeg')) { console.error('ffmpeg not found: run setup.mjs'); process.
 if (!a.stills && Math.min(freeGB(path.dirname(path.resolve(a.out))), freeGB(os.tmpdir())) < 0.6) { console.error('less than 600 MB of free disk: the render would fail part way. Free some space first.'); process.exit(2); }
 
 const job = { scene: path.basename(scene), stills, from: num('from'), to: num('to'), scale: num('scale') ?? 1, quality: num('quality') ?? 1 };
+if (!stills && !a.slow && (await fast({ ...job, scene, audio: a.audio, audioStart: num('audio-start'), out: a.out }))) process.exit(0);
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'voxel-'));
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.ttf': 'font/ttf', '.woff2': 'font/woff2' };
 let ff, chrome, n = 0, total = 0, t0, last = Date.now();
